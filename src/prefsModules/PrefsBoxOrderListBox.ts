@@ -35,6 +35,7 @@ export default class PrefsBoxOrderListBox extends Gtk.ListBox {
     _boxOrder!: string;
     #settings: Gio.Settings;
     #rowSignalHandlerIds = new Map<PrefsBoxOrderItemRow, number[]>();
+    #listedItems = new Set<string>();
 
     /**
      * @param {Object} params
@@ -59,9 +60,16 @@ export default class PrefsBoxOrderListBox extends Gtk.ListBox {
 
         // Get the actual box order for the given box order name from settings.
         const boxOrder = this.#settings.get_strv(this._boxOrder);
+        const registeredIds = this.#settings.get_value("registered-app-indicators")
+            .deep_unpack() as string[] | null;
+        const registered = registeredIds === null ? null : new Set(registeredIds);
         // Populate this GtkListBox with GtkListBoxRows for the items of the
         // given configured box order.
         for (const item of boxOrder) {
+            if (registered && item.startsWith("appindicator-") && !registered.has(item)) {
+                continue;
+            }
+            this.#listedItems.add(item);
             const row = new PrefsBoxOrderItemRow({}, item);
             this.insertRow(row, -1);
         }
@@ -115,7 +123,18 @@ export default class PrefsBoxOrderListBox extends Gtk.ListBox {
             const item = potentialPrefsBoxOrderItemRow.item;
             currentBoxOrder.push(item);
         }
-        this.#settings.set_strv(this.boxOrder, currentBoxOrder);
+        // Reuse the previous visible slots and preserve unlisted entries.
+        const stored = this.#settings.get_strv(this.boxOrder);
+        const visible = new Set(currentBoxOrder);
+        let next = 0;
+        const merged = stored.flatMap(item => {
+            if (!this.#listedItems.has(item) && !visible.has(item)) return [item];
+            return next < currentBoxOrder.length ? [currentBoxOrder[next++]] : [];
+        });
+        merged.push(...currentBoxOrder.slice(next));
+        if (this.#settings.set_strv(this.boxOrder, merged)) {
+            this.#listedItems = visible;
+        }
     }
 
     /**

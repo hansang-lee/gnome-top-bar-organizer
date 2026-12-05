@@ -21,5 +21,9 @@
             <description>Top bar items to (forcefully) show.</description>
             <default>[]</default>
         </key>
+        <key name="registered-app-indicators" type="mas">
+            <description>AppIndicator IDs reported by the running extension, or nothing if unavailable.</description>
+            <default>nothing</default>
+        </key>
     </schema>
 </schemalist>

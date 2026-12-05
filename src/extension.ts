@@ -1,6 +1,7 @@
 "use strict";
 
 import St from "gi://St"
+import GLib from "gi://GLib";
 import type Gio from "gi://Gio"
 
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
@@ -20,6 +21,8 @@ export default class TopBarOrganizerExtension extends Extension {
     _settings!: Gio.Settings;
     _boxOrderManager!: BoxOrderManager;
     _settingsHandlerIds!: number[];
+    #panelRemovalHandlers = new Map<St.BoxLayout, number>();
+    #panelRefreshId = 0;
 
     enable(): void {
         this._settings = this.getSettings();
@@ -37,6 +40,20 @@ export default class TopBarOrganizerExtension extends Extension {
         this._boxOrderManager.connect("appIndicatorReady", () => {
             this.#handleNewItemsAndOrderTopBar();
         });
+
+        const panel = Main.panel as CustomPanel;
+        for (const box of [panel._leftBox, panel._centerBox, panel._rightBox]) {
+            const id = box.connect("child-removed", () => {
+                if (this.#panelRefreshId) return;
+                // Wait for reparenting to finish before scanning the panel.
+                this.#panelRefreshId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                    this.#panelRefreshId = 0;
+                    this._boxOrderManager.saveNewTopBarItems();
+                    return GLib.SOURCE_REMOVE;
+                });
+            });
+            this.#panelRemovalHandlers.set(box, id);
+        }
 
         // Handle changes of settings.
         this._settingsHandlerIds = [];
@@ -66,6 +83,14 @@ export default class TopBarOrganizerExtension extends Extension {
             this._settings.disconnect(handlerId);
         }
         this._boxOrderManager.disconnectSignals();
+
+        for (const [box, id] of this.#panelRemovalHandlers) box.disconnect(id);
+        this.#panelRemovalHandlers.clear();
+        if (this.#panelRefreshId) {
+            GLib.Source.remove(this.#panelRefreshId);
+            this.#panelRefreshId = 0;
+        }
+        this._settings.reset("registered-app-indicators");
 
         // @ts-ignore
         this._settings = null;

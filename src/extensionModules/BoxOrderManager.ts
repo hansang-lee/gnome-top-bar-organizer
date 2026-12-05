@@ -2,6 +2,7 @@
 
 import GObject from "gi://GObject";
 import St from "gi://St";
+import GLib from "gi://GLib";
 import type Gio from "gi://Gio";
 
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
@@ -115,9 +116,11 @@ export default class BoxOrderManager extends GObject.Object {
             throw new Error("Application can't be determined.");
         }
 
-        // Since the Dropbox client appends its PID to the id, drop the PID and
-        // the hyphen before it.
-        if (application.startsWith("dropbox-client-")) {
+        // WARP generates a new tray ID on launch but keeps a stable title.
+        if (appIndicator.title === "warp-taskbar") {
+            application = "warp-taskbar";
+        } else if (application.startsWith("dropbox-client-")) {
+            // Dropbox appends its PID to the ID.
             application = "dropbox-client";
         }
 
@@ -327,6 +330,7 @@ export default class BoxOrderManager extends GObject.Object {
 
         // This function goes through the indicator containers of the given box
         // and adds new item settings identifiers to the given box order.
+        const registeredIndicators = new Set<string>();
         const addNewItemSettingsIdsToBoxOrder = (indicatorContainers: St.Bin[], boxOrder: string[], box: Box) => {
             for (const indicatorContainer of indicatorContainers) {
                 // First get the role associated with the current indicator
@@ -344,6 +348,7 @@ export default class BoxOrderManager extends GObject.Object {
                     // differently.
                     try {
                         itemSettingsId = this.#handleAppIndicatorItem(indicatorContainer, role);
+                        registeredIndicators.add(itemSettingsId);
                     } catch (e) {
                         if (!(e instanceof Error)) {
                             throw(e);
@@ -384,5 +389,11 @@ export default class BoxOrderManager extends GObject.Object {
         this.#saveBoxOrder("left", boxOrders.left);
         this.#saveBoxOrder("center", boxOrders.center);
         this.#saveBoxOrder("right", boxOrders.right);
+
+        const key = "registered-app-indicators";
+        const registered = new GLib.Variant("mas", [...registeredIndicators].sort());
+        if (!registered.equal(this.#settings.get_value(key))) {
+            this.#settings.set_value(key, registered);
+        }
     }
 }
